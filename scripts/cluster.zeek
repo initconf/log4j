@@ -26,7 +26,7 @@ event Log4j::log4j_add (ip: addr, p: port, cid: conn_id)
 
 event Log4j::log4j_new (ip: addr, p: port, cid: conn_id)
 {
-        Broker::publish(Cluster::worker_topic, Log4j::log4j_add, ip, p, cid);
+        Cluster::publish(Cluster::worker_topic, Log4j::log4j_add, ip, p, cid);
 }
 
 @endif

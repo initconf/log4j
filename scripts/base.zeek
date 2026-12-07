@@ -1,6 +1,14 @@
-module Log4j;
+## Shared definitions, and the parser that takes the callback target
+## (address or domain, port, path) out of a "${jndi:...}" string.
 
-#redef exit_only_after_terminate=T;
+@load base/frameworks/notice
+@load base/frameworks/intel
+@load base/frameworks/cluster
+@load base/protocols/http
+@load base/utils/addrs
+@load base/utils/site
+
+module Log4j;
 
 export {
     type ip_port: record {
@@ -13,6 +21,15 @@ export {
     global log4j_postBody = /jndi:ldap|\{\$.*\}|\{\$jndi:|\$\{jndi:/;
 
     global malware_domains: set[string] &redef ;
+
+    ## Resolve domains found in exploit strings, to learn the callback
+    ## addresses. Off by default: the lookup is made by the sensor, and a
+    ## DNS query for the attacker's domain is exactly what attackers watch
+    ## for as proof that a target is vulnerable. With F the domain still
+    ## goes into the Intel framework.
+    const resolve_domains = F &redef;
+
+    global Log4j::parse_payload: event(cid: conn_id, s: string);
     }
 
 
@@ -38,7 +55,7 @@ type PayloadParts: record {
     domain: string;
     };
 
-global Log4j::parse_payload: event (cid: conn_id, s: string);
+#global Log4j::parse_payload: event (cid: conn_id, s: string);
 global Log4j::build_intel:   event (cid: conn_id, p: PayloadParts);
 
 
@@ -72,7 +89,17 @@ event Log4j::parse_payload(cid: conn_id, s: string)
     {
         # this is a dns situation
         local ph = split_string(stem,/:|\//)[0];
-        when ( local h = lookup_hostname(ph) )
+        add malware_domains [ph];
+
+        if ( ! resolve_domains )
+        {
+            # No address known: 0.0.0.0 tells build_intel to record the domain only.
+            event Log4j::build_intel(cid, PayloadParts($uri=uri, $uri_path=path, $stem=stem, $host=0.0.0.0, $port_=port_, $domain=ph));
+            return;
+        }
+
+        when [cid, uri, path, stem, port_, ph] ( local h = lookup_hostname(ph) )
+        #when ( local h = lookup_hostname(ph) )
         {
             # issue if host is multi homed ie has both IPv4 and IPv6
             if (|h| > 0)
@@ -83,32 +110,24 @@ event Log4j::parse_payload(cid: conn_id, s: string)
                     event Log4j::build_intel( cid,a);
                 }
         }
+	timeout 1 mins {
+	}
+
     }
     else
-        host = to_addr(safe_split1_w_default(stem, /\:/, 0));
+    {
+        local maybe_ip = safe_split1_w_default(stem, /\:/, 0);
+        if ( is_valid_ip(maybe_ip) )
+            host = to_addr(maybe_ip);
+    }
 
         # avoid repeats
         if (host != 0.0.0.0)
         {
-        local b = PayloadParts($uri=uri, $uri_path=path, $stem=stem, $host=host , $port_=port_);
+        local b = PayloadParts($uri=uri, $uri_path=path, $stem=stem, $host=host , $port_=port_, $domain="");
         event Log4j::build_intel( cid,b);
         }
     }
 
 
 ### end borrowed shamelessly from corelight
-
-function extract_host(url: string): string
-{
-        local host = "" ;
-        local domain_regex: pattern = /\/\/[a-z0-9]+([\-\.]{1}[a-z0-9]+)*\.[a-z]{2,6}\/?/ ;
-        local domain = find_all(url, domain_regex);
-
-        for (d in domain)
-        {
-                host = gsub(d,/\/|\.$/,"");
-                break ;
-        }
-
-        return host ;
-}

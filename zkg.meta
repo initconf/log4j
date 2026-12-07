@@ -1,6 +1,12 @@
 [package]
-description=zeek package to identify log4j exploit attempts for  CVE-2021-44228
+summary = Detects Log4j (CVE-2021-44228) exploit attempts over HTTP and connections to the callback addresses inside them.
+description =
+    Finds ${jndi:...} exploit strings in HTTP headers and URIs, extracts the
+    callback address, port and domain, adds them to the Intel framework, and
+    reports when a host then connects to that callback. Works on a cluster.
+credits = Aashish Sharma
 script_dir = scripts
-version = 0.1 
-tags = 
-test_command = ( cd tests && btest -d )
+tags = log4j, log4shell, cve-2021-44228, jndi, http, exploit, intel, notice, cluster
+depends =
+    zeek >=8.1.0
+test_command = cd tests && btest -d

@@ -2,9 +2,15 @@ module Log4j;
 
 export {
 		redef enum Notice::Type += {
+				## A POST whose URI contains an exploit string.
 				POST,
+				## An HTTP header contains an exploit string.
 				Attempt,
 		} ;
+
+		## One Attempt notice per client, server and header name in this time.
+		## Every exploit string is still parsed for its callback target.
+		const attempt_suppress_for = 15 mins &redef;
 }
 
 event http_request(c: connection, method: string, original_URI: string, unescaped_URI: string, version: string) &priority=3
@@ -33,8 +39,8 @@ event http_header(c: connection, is_orig: bool, name: string, value: string) &pr
     #print fmt ("%s - %s", name, value);
 
         NOTICE([$note=Attempt, $conn=c, $src=c$id$orig_h,
-                $msg=fmt("Malicious %s %s seen from host %s", name, value, c$id$orig_h)]);
-                #$identifier=cat(c$id$orig_h), $suppress_for=1 day]);
+                $msg=fmt("Malicious %s %s seen from host %s", name, value, c$id$orig_h),
+                $identifier=cat(c$id$orig_h, c$id$resp_h, name), $suppress_for=attempt_suppress_for]);
 
         event Log4j::parse_payload(c$id, value);
     #}
@@ -47,21 +53,15 @@ event new_connection(c: connection)
         local resp=c$id$resp_h;
         local dport = c$id$resp_p;
 
-	if (resp in Site::local_nets)
-		return; 
-
         local a:ip_port=[$ip=resp, $p=dport];
+
+        if (resp in Site::local_nets)
+                return ;
 
         if (a in track_callback)
         {
                 NOTICE([$note=CallBack, $conn=c, $src=resp, $msg=fmt("Possible Successful Callback seen [%s:%s] : attack connection %s", resp,
-                        dport, track_callback[a]),$identifier=cat(c$id$orig_h),
+                        dport, track_callback[a]),$identifier=cat(c$id$resp_h),
                         $suppress_for=30 mins]);
         }
     }
-
-event zeek_done()
-{
-    for (i in track_callback) 
-        print fmt ("track-callback: %s - %s", i, track_callback[i]);
-}

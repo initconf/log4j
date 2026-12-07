@@ -4,5 +4,7 @@
 @load ./build_intel.zeek
 @load ./log4j-http-posts.zeek
 
-#@load ./lifecycle-CVE-2021-44228.zeek
-
+# Site settings, when a site file sits next to this one. Not part of the package.
+@if ( file_size(fmt("%s/site.zeek", @DIR)) >= 0 )
+@load ./site.zeek
+@endif
